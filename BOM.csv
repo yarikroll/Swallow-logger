@@ -1,0 +1,21 @@
+Ref,Qty,Part,Spec / what to look for,Approx price USD,Notes
+U1,1,ESP32-S3-DevKitC-1 (or clone),"ESP32-S3 dev board with 2 USB-C ports, N8/N16 flash, any PSRAM",6-9,"Has to be the S3. The pinout does not fit the plain ESP32 or the C3"
+U2,1,INMP441 breakout,"I2S MEMS microphone module, pins: SCK WS SD L/R GND VDD",1-3,"Goes against the skin through a small closed chamber (printed or silicone), not open to air"
+U3,1,LIS2DW12 accelerometer breakout,"Pins: VCC GND SCL SDA INT1 CS SDO (I2C capable, 3.3V)",3-8,"Check the silkscreen on your board. CS goes to 3V3 for I2C. The firmware tries addresses 0x18 and 0x19"
+U4,1,microSD SPI module (5V with level shifter),"6 pins: VCC GND MISO MOSI SCK CS; with AMS1117 + 74LVC125 (or similar) on board",1-2,"Format card as FAT32"
+-,1,microSD card,8-32 GB; a normal Class 10 card,3-5,"One night ~2 GB; one hour ~250 MB"
+U5,1,TP4056 charger module WITH protection,"USB-C version; must have 6 pads: IN+ IN- OUT+ OUT- B+ B- (DW01 + FS8205 protection chip)",1-2,"Skip versions without the OUT+/OUT- pads, they have no battery protection"
+BT1,1,Li-Po 1S battery 3.7V,"2000 mAh or more, with built-in protection board, JST or bare wires",6-9,"1000 mAh is probably borderline for 8 hours, measure the current first. Keep it in the pocket of the band, not against the neck"
+U6,1,MT3608 boost converter module,Adjustable 2-24V to 5V boost,1,"Set the output to 5.0 V with a multimeter before connecting the ESP32"
+SW1,1,Slide switch SPST,Any small slide switch,0.3,"Switch it off when flashing over USB"
+SW2 SW3,2,Tactile push button,6x6 mm,0.2,"REC and MARK buttons"
+D1,1,LED 3 mm,Any colour,0.1,
+R1 R2,2,Resistor 100 kOhm,1/4 W,0.05,"Battery voltage divider"
+R3,1,Resistor 330 Ohm,1/4 W,0.05,"LED"
+C1,1,Ceramic capacitor 100 nF,Any,0.05,"Next to INMP441 VDD"
+C2,1,Capacitor 10 uF,Ceramic or electrolytic,0.05,"Next to INMP441 VDD"
+-,1,Breadboard 830 pts + jumper wires,Dupont male-male / male-female set,3-5,"For the first prototype"
+-,1,Medical double-sided tape (3M 1522 or similar),,2-4,"Fixes the sensor to the skin"
+-,1,Elastic neck band / neoprene strip with Velcro,,1-3,"Light fit, must open easily"
+,,,,,
+TOTAL (approx),,,,~35-60,"Prices are rough guesses, check them before ordering"

@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use this hardware or software, please cite it as below."
+title: "swallow-logger: open hardware neck logger for overnight swallowing-related signals (Mark 1)"
+type: software
+version: 0.1.0
+authors:
+  - family-names: "Tuktarev"
+    given-names: "Iaroslav"
+    affiliation: "Hangzhou International Innovation Institute, Beihang University"
+license: MIT
+keywords:
+  - dysphagia
+  - swallowing
+  - sleep
+  - wearable
+  - esp32
+  - open-hardware
