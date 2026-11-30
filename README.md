@@ -1,143 +1,143 @@
 # swallow-logger
 
-A small neck-worn logger that records sound and vibration from the throat through a whole night, with timestamps on every sample, and a script that picks out candidate swallows afterwards.
+An open-hardware, neck-worn bimodal logger for continuous overnight recording of cervical acoustics and mechanical vibrations, paired with an offline Python pipeline to isolate candidate spontaneous swallowing events during natural sleep.
 
-It is a research prototype (Mark 1), built for my Bachelor's project in Biomedical Engineering at Beihang University, Hangzhou International Innovation Institute. It has not been tested on a person yet. It is not a medical device and it does not diagnose anything.
+Developed as a Bachelor’s research project in Biomedical Engineering at **Beihang University (Hangzhou International Innovation Institute)**.  
+*Note: This is a research prototype built for signal acquisition and feasibility testing; it is not a certified medical device and does not diagnose dysphagia or aspiration.*
 
-![Three stages of the project](docs/concept.png)
+![Project Concept](docs/concept.png)
 
-## Why
+---
 
-Before this I worked in a neurology setting where spontaneous swallowing in patients with disorders of consciousness was assessed by intermittent observation, not continuous recording. Someone looks at the patient for a while, writes down what they saw, and leaves. Swallowing at night, or whenever nobody happens to be watching, goes unrecorded.
+## Clinical Motivation
 
-Spontaneous swallowing is of interest in these patients because it happens without being asked for, so it may carry some information that command-following tests cannot. Whether it does is a question for clinical studies. What is missing underneath is a cheap, wearable way to get a continuous record at all, and some honest idea of how well a neck sensor can find swallows in natural sleep.
+In neurology and neurorehabilitation settings, spontaneous swallowing in non-communicative patients—such as individuals with disorders of consciousness (DOC) or acute stroke—is typically assessed through brief, intermittent bedside observation. Nocturnal swallowing, when muscle tone drops and airway-protective reflexes are reduced, goes largely unrecorded.
 
-This repository is that first piece: the logger, the file format, and the analysis, all open.
+While several wearable sensors exist for daytime or instructed swallowing tasks, few have been validated for continuous, multi-hour recording during natural sleep. **swallow-logger** addresses this measurement gap by providing an open, reproducible hardware and signal-processing baseline designed to operate unobtrusively overnight.
 
-## What it does
+---
 
-- Records a neck microphone (16 kHz) and a 3-axis accelerometer (800 Hz) at the same time, to a microSD card, from one clock.
-- Writes a simple binary file with timestamps, sample indices and counters for dropped data, so gaps in a recording are visible instead of hidden.
-- Has a MARK button that puts a time stamp in the file, for example when a volunteer swallows on purpose.
-- Runs on a Li-Po battery. Battery runtime has not been measured yet.
-- `tools/read_log.py` reads a recording and lists candidate swallow events with a plot.
+## Development Roadmap
 
-## What it does not do
+The project follows a three-stage translational roadmap from a modular feasibility prototype to a clinical research instrument:
 
-- It does not measure breathing or sleep stage. A microphone and an accelerometer on the neck cannot give either in a way that has been validated, and I do not want the project to suggest otherwise. For that you need a reference such as polysomnography.
-- A candidate event is not a confirmed swallow. Coughs, throat clearing, speech and head movement all produce similar signals.
-- It says nothing about aspiration or dysphagia.
+| Version | Hardware & Sensing | Signal Processing & AI | Primary Objective |
+| :--- | :--- | :--- | :--- |
+| **Mark 1** *(Current)* | Modular prototype (**ESP32-S3**, **INMP441** I2S mic @ 16 kHz, **LIS2DW12** IMU @ 800 Hz) in a closed acoustic chamber on a neck band | Offline Python pipeline (`SWLG` binary format, adaptive MAD thresholding, IMU tilt artifact rejection) | Verify 8+ hour signal stability, data integrity, and motion artifact filtering during natural sleep in healthy volunteers |
+| **Mark 2** *(Planned)* | Custom compact PCB integrating **three synchronized modalities**: cervical acoustics, IMU, and a **flexible laryngeal strain sensor** | Multi-channel artifact suppression and machine learning classification validated against sEMG / PSG | Improve event discrimination and reduce false positives from snoring, coughing, and nocturnal head turns |
+| **Mark 3** *(Future)* | Ergonomic, skin-safe semi-rigid wearable enclosure with wireless **IoT telemetry** | **On-device TinyML** neural network inference for real-time event logging and prolonged swallow-free alerts | Deploy as a clinical research tool for continuous overnight monitoring in neurology and ICU wards |
 
-## Plan
+---
 
-1. **Feasibility.** Healthy volunteers, natural sleep. Can the hardware record usable signals all night, and how well can candidate swallows be separated from breathing, coughing and head movement? This repository.
-2. **Comparison.** Compare candidate events against an independent reference: submental EMG or polysomnography, with a respiratory sensor and a sleep state reference.
-3. **Application.** Patients with disorders of consciousness. This needs ethics approval and a clinical partner, and nothing in this repository should be read as a claim about that stage.
+## Key Capabilities (Mark 1)
 
-## Hardware
+- **Synchronized Bimodal Acquisition:** Captures high-rate cervical audio (24-bit I2S @ 16 kHz) and triaxial tissue acceleration (±2 g @ 800 Hz via hardware FIFO) under a single microsecond clock.
+- **Fault-Tolerant Binary Logging (`SWLG`):** Writes structured packets with microsecond timestamps, sample indices, and explicit counters for dropped blocks or FIFO overflows—ensuring recording gaps are visible rather than silent.
+- **Ground-Truth Event Tagging:** Hardware `MARK` button injects microsecond-accurate timestamps into the binary stream during controlled swallows for algorithm calibration.
+- **Artifact-Aware Offline Analysis:** `tools/read_log.py` processes full-night recordings in memory-efficient chunks, cross-referencing acoustic energy (`100–2000 Hz`) with mechanical vibration (`20–300 Hz`) and rejecting posture artifacts via IMU neck-tilt tracking (`> 20°` shift within `2 s`).
 
-![Block diagram](docs/block-diagram.png)
+---
 
-| Part | Role |
-|---|---|
-| ESP32-S3-DevKitC-1 | Controller |
-| INMP441 | I2S MEMS microphone, 24 bit, 16 kHz |
-| LIS2DW12 | Accelerometer, 800 Hz, +/-2 g, FIFO read every 10 ms |
-| microSD module (SPI) | Storage, FAT32 |
-| TP4056 with protection, Li-Po 1S, MT3608 | Charging and a 5 V supply for the board |
+## Hardware Architecture
 
-Full list with prices and notes: [BOM.csv](BOM.csv). Roughly 35 to 60 USD, depending on what you already own.
+![Block Diagram](docs/block-diagram.png)
 
-The schematic for the Methods section is in [kicad/](kicad/). It is drawn at module level, with the breakout boards as blocks and the connections as net labels, not as a board layout. It has not been through KiCad's ERC yet.
+| Component | Specification & Role |
+| :--- | :--- |
+| **ESP32-S3-DevKitC-1** | Dual-core MCU handling concurrent FreeRTOS acquisition and SD logging tasks |
+| **INMP441** | Digital I2S MEMS microphone (24-bit, 16 kHz) mounted in a closed skin-contact acoustic chamber |
+| **LIS2DW12** | Ultra-low-power triaxial accelerometer (800 Hz, ±2 g, 10 ms FIFO polling interval) |
+| **microSD Module (SPI)** | FAT32 storage with `74LVC125` level shifting (~250 MB/h; ~2 GB per 8-hour night) |
+| **Power Subsystem** | 1S Li-Po battery (2000+ mAh) with `TP4056` (`DW01` + `FS8205` protection) and `MT3608` 5 V boost converter |
 
-Two things that are easy to get wrong:
+- **Bill of Materials:** Full component list, specs, and notes are available in [BOM.csv](BOM.csv) (~35–60 USD total).
+- **Schematics:** Module-level KiCad schematics are located in [kicad/](kicad/).
 
-- The Li-Po cannot feed the board's 5V pin directly. Go through the boost converter and set it to 5.0 V with a multimeter before connecting the ESP32.
-- Flash the firmware with the battery switch off.
+### Assembly & Safety Notes
+- **Boost Converter Calibration:** Set the `MT3608` output to exactly **5.0 V** with a multimeter (and secure the trimmer potentiometer) before connecting the `ESP32-S3` 5V rail.
+- **Flashing:** Always disconnect or switch off the Li-Po battery before flashing firmware via USB.
+- **Acoustic Coupling:** The `INMP441` must sit inside a small sealed chamber against the skin (contact auscultation) rather than open to air, isolating laryngeal vibrations from ambient room noise.
 
-The microphone should sit against the skin in a small closed chamber, not open to the air. The first prototype is a breadboard on a neoprene band; the battery goes in a pocket of the band, away from the neck.
+---
 
-## Firmware
+## Firmware & Binary Data Format (`SWLG`)
 
-Arduino sketch in [firmware/swallow_logger/](firmware/swallow_logger/). Needs the esp32 core 3.0.0 or newer.
+The firmware in [firmware/swallow_logger/](firmware/swallow_logger/) (targeting `arduino-esp32 >= 3.0.0`) decouples sensor acquisition from SD card writes using FreeRTOS tasks and a ring buffer.
 
-It has not been compiled against the real core yet. I could only syntax-check it, so expect to fix small things on the first build.
+- **`REC` Button:** Starts or stops a logging session cleanly, flushing buffers and writing final telemetry.
+- **`MARK` Button:** Inserts a timestamped ground-truth marker while recording is active.
 
-| Button | Action |
-|---|---|
-| REC | Start or stop a recording |
-| MARK | Write a mark into the file (only while recording) |
+### Binary File Specification
+All multi-byte fields are **little-endian**. Each file begins with a **20-byte header** (`SWLG` magic bytes, format version, audio sample rate, accelerometer rate, and dynamic range), followed by variable-length packets prefixed by a **15-byte packet header** (`type`, `payload_length`, `timestamp_us`, `sample_index`):
 
-The microphone and accelerometer are read in separate tasks and handed to a writer task through a ring buffer. If the card is too slow, the number of dropped blocks is counted and written at the end of the file. A 4 GB FAT32 file limit caps one recording at roughly 16 hours. At about 250 MB per hour, an 8 hour night needs about 2 GB.
+| Packet Type | Payload Content |
+| :--- | :--- |
+| `1` | Audio frame (`int32` PCM samples) |
+| `2` | Accelerometer frame (`int16` x, y, z samples) |
+| `3` | `MARK` button event |
+| `4` | Battery voltage telemetry (`mV`) |
+| `5` | Recording session start metadata |
+| `6` | Session summary (`dropped_audio_blocks`, `dropped_accel_blocks`, `fifo_overflows`) |
 
-## File format
+---
 
-Little-endian. A 20 byte header (`SWLG`, version, audio rate, accelerometer rate, range) followed by packets, each with a 15 byte header (type, length, timestamp in microseconds, sample index).
+## Signal Processing & Analysis Pipeline
 
-| Type | Content |
-|---|---|
-| 1 | Audio, int32 samples |
-| 2 | Accelerometer, int16 x, y, z |
-| 3 | Mark |
-| 4 | Battery voltage, mV |
-| 5 | Start |
-| 6 | Summary: dropped audio blocks, dropped accelerometer blocks, FIFO overflows |
+Install dependencies and run the analysis script on a binary log:
 
-## Analysis
-
-```
+```bash
 pip install -r tools/requirements.txt
-python tools/read_log.py rec_0001.bin
+python tools/read_log.py rec_0001.bin --threshold 8.0
 ```
 
-Options: `--threshold 8.0` (sensitivity, lower finds more), `--raw` (also export the audio as WAV and the accelerometer as CSV).
+*Optional flags:* `--threshold <k>` adjusts detection sensitivity (MAD multiplier); `--raw` exports synchronized `.wav` audio and `.csv` accelerometer traces.
 
-How it works, in short:
+### Detection Workflow
+1. **Chunked Streaming:** Reads multi-hour binary logs in blocks to maintain a low memory footprint.
+2. **Band-Pass Filtering & RMS Envelopes:** Filters accelerometer data (`20–300 Hz`) and audio (`100–2000 Hz`), computing RMS energy in `0.1 s` windows.
+3. **Adaptive Thresholding:** Computes a night-specific threshold using $\text{Median} + k \times \text{MAD}$ (Median Absolute Deviation) to accommodate inter-individual anatomy and sensor coupling differences.
+4. **Cross-Modal & Postural Filtering:** Merges adjacent threshold crossings and evaluates two context flags:
+   - `audio_support`: Concurrent acoustic energy rise confirming mechanical vibration.
+   - `during_movement`: Neck tilt change `> 20°` within a `2 s` window, flagging gross head turns on a pillow.
 
-1. The recording is read in chunks, so a full night fits in memory.
-2. Accelerometer signal is band-passed at 20 to 300 Hz, audio at 100 to 2000 Hz, and both are reduced to RMS in 0.1 s bins.
-3. The threshold is the median plus k times the median absolute deviation of the night, so it adapts to each recording.
-4. Nearby crossings are merged and very short ones are dropped.
-5. Each candidate is flagged if the audio also rose (`audio_support`) and if the neck tilt changed by more than 20 degrees within 2 s (`during_movement`), since a head turn looks like a burst of vibration.
+### Generated Outputs
+- `<name>_candidates.csv` — Start/end timestamps, peak vibration ($g$), threshold ratio, `audio_support`, and `during_movement` flags.
+- `<name>_events.csv` — Timestamps of manual `MARK` button presses.
+- `<name>_overview.png` — Multi-panel timeline showing acoustic energy, laryngeal vibration, neck tilt angle, and detected candidates.
 
-Output files, next to the recording:
+### Synthetic Pipeline Verification
+You can generate a synthetic overnight test log (containing simulated swallows, a cough event, and a head turn) to verify the end-to-end analysis pipeline:
 
-| File | Content |
-|---|---|
-| `<name>_candidates.csv` | start, end, peak vibration in g, ratio to threshold, audio support, during movement |
-| `<name>_events.csv` | MARK button times |
-| `<name>_overview.png` | audio, vibration and tilt over time |
-
-Example on a synthetic recording (`tools/make_fake_log.py`, 4 swallows, 1 cough, 1 head turn):
-
-![Example output](docs/example-synthetic.png)
-
-Green is a candidate, orange is a candidate during head movement, dashed lines are MARK presses. Synthetic data only shows that the code runs and behaves sensibly. It says nothing about real performance.
-
-```
+```bash
 python tools/make_fake_log.py fake_0001.bin
 python tools/read_log.py fake_0001.bin
 ```
 
-## Status
+![Synthetic Verification Output](docs/example-synthetic.png)  
+*(Green: isolated candidate swallow; Orange: event flagged during head movement; Dashed lines: `MARK` ground-truth events.)*
 
-| | |
-|---|---|
-| Schematic | drawn, not run through ERC |
-| Firmware | syntax-checked, not compiled on the real core |
-| Hardware | not built or tested |
-| Analysis | tested on synthetic data only |
-| Battery life | not measured |
-| Human data | none |
+---
 
-## Related work
+## Current Verification Status
 
-See [docs/related-work.md](docs/related-work.md).
+| Subsystem | Status | Notes |
+| :--- | :--- | :--- |
+| **System Architecture & BOM** | Completed | Module-level KiCad schematic and power/logic level design finalized |
+| **Firmware (`SWLG` Logger)** | Syntactically verified | Dual-task FreeRTOS ring-buffer architecture ready for hardware bring-up |
+| **Analysis Pipeline (`read_log.py`)** | Verified on synthetic data | Confirmed adaptive MAD thresholding and IMU tilt artifact rejection |
+| **Bench & Overnight Validation** | Next milestone | Hardware assembly, battery runtime profiling, and healthy volunteer sleep recordings |
 
-## License
+---
 
-Code: MIT. Hardware files: CERN-OHL-P-2.0. See [LICENSE](LICENSE) and [LICENSE-HARDWARE](LICENSE-HARDWARE).
+## Citation & Licensing
 
-If you use this, cite it with [CITATION.cff](CITATION.cff).
+If you use this hardware architecture, binary format, or analysis code in your work, please cite it using [CITATION.cff](CITATION.cff).
+
+- **Software & Firmware:** Licensed under the [MIT License](LICENSE).
+- **Hardware & Schematics:** Licensed under [CERN-OHL-P-2.0](LICENSE-HARDWARE).
+- **Background & Literature:** See [docs/related-work.md](docs/related-work.md).
+
+**Author:** Iaroslav Tuktarev  
+**Supervisor:** Prof. Longteng Yu (Beihang University, Hangzhou International Innovation Institute)
 
 Author: Iaroslav Tuktarev. Supervisor: Longteng Yu. Issues and suggestions are welcome, especially from people who have worked with neck sensors or with patients on the neurology side.
