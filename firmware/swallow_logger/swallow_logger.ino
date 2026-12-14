@@ -6,6 +6,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/ringbuf.h>
 #include <esp_timer.h>
+#include <esp_heap_caps.h>
 
 constexpr int PIN_BTN_REC  = 1;
 constexpr int PIN_BTN_MARK = 2;
@@ -26,7 +27,16 @@ constexpr uint16_t AUDIO_FS    = 16000;
 constexpr int      AUDIO_BLOCK = 512;
 constexpr uint16_t ACC_ODR     = 800;
 constexpr uint8_t  ACC_RANGE_G = 2;
-constexpr size_t   RING_BYTES  = 64 * 1024;
+
+constexpr size_t   RING_BYTES_PSRAM    = 2 * 1024 * 1024;
+constexpr size_t   RING_BYTES_INTERNAL = 96 * 1024;
+
+constexpr uint32_t STOP_HOLD_MS      = 1500;
+constexpr uint32_t LED_ON_MS         = 60000;
+constexpr uint32_t LED_HEARTBEAT_MS  = 10000;
+constexpr uint32_t SD_HZ             = 10000000;
+constexpr uint32_t SD_RETRY_MS       = 2000;
+constexpr uint32_t FILE_ROTATE_BYTES = 3500UL * 1024UL * 1024UL;
 
 constexpr uint8_t ACC_REG_WHO_AM_I  = 0x0F;
 constexpr uint8_t ACC_REG_CTRL1     = 0x20;
@@ -38,21 +48,25 @@ constexpr uint8_t ACC_REG_FIFO_SMPL = 0x2F;
 constexpr uint8_t ACC_WHO_AM_I_VAL  = 0x44;
 uint8_t accAddr = 0x18;
 
+constexpr uint8_t RTC_ADDR = 0x68;
+
 struct __attribute__((packed)) FileHdr {
   char     magic[4];
   uint16_t version;
   uint16_t audioFs;
   uint16_t accOdr;
   uint8_t  accRangeG;
-  uint8_t  reserved;
-  uint64_t unusedZero;
+  uint8_t  partNo;
+  uint64_t epochUsAtT0;
 };
 struct __attribute__((packed)) PktHdr {
+  uint8_t  sync0, sync1;
   uint8_t  type;
   uint16_t len;
   uint64_t tUs;
   uint32_t idx;
 };
+constexpr uint8_t SYNC0 = 0xA5, SYNC1 = 0x5A;
 
 enum : uint8_t { T_AUDIO = 1, T_ACC = 2, T_MARK = 3, T_BATT = 4, T_START = 5, T_SUMMARY = 6 };
 
@@ -61,16 +75,40 @@ static RingbufHandle_t   ring   = nullptr;
 static volatile bool     recording = false;
 static volatile uint8_t  cmd = 0;
 static volatile int64_t  t0Us = 0;
-static volatile uint32_t audioDrops = 0, accDrops = 0, accOverflows = 0;
+static volatile int64_t  epochAtT0 = 0;
+static volatile uint32_t recStartMs = 0;
+static volatile uint32_t audioDrops = 0, accDrops = 0, accOverflows = 0, sdRecoveries = 0;
 static volatile bool     fatalError = false;
+static volatile bool     sdFault = false;
+static bool              rtcFound = false, rtcValid = false;
 static File              outFile;
+static uint8_t           partNo = 0;
 
 static inline int64_t nowRel() { return esp_timer_get_time() - t0Us; }
 
+static uint16_t crcTable[256];
+static void crcInit() {
+  for (int i = 0; i < 256; i++) {
+    uint16_t c = (uint16_t)(i << 8);
+    for (int b = 0; b < 8; b++) c = (c & 0x8000) ? (uint16_t)((c << 1) ^ 0x1021) : (uint16_t)(c << 1);
+    crcTable[i] = c;
+  }
+}
+static uint16_t crc16(const uint8_t* d, size_t n) {
+  uint16_t crc = 0xFFFF;
+  while (n--) crc = (uint16_t)((crc << 8) ^ crcTable[(uint8_t)(crc >> 8) ^ *d++]);
+  return crc;
+}
+static void finishPacket(uint8_t* item, size_t size) {
+  uint16_t c = crc16(item + 2, size - 4);
+  item[size - 2] = (uint8_t)(c & 0xFF);
+  item[size - 1] = (uint8_t)(c >> 8);
+}
+
 static bool sendPkt(uint8_t type, uint32_t idx, int64_t tUs, const void* payload, uint16_t len) {
   void* p = nullptr;
-  if (xRingbufferSendAcquire(ring, &p, sizeof(PktHdr) + len, 0) != pdTRUE) return false;
-  PktHdr h{type, len, (uint64_t)tUs, idx};
+  if (xRingbufferSendAcquire(ring, &p, sizeof(PktHdr) + len + 2, 0) != pdTRUE) return false;
+  PktHdr h{SYNC0, SYNC1, type, len, (uint64_t)tUs, idx};
   memcpy(p, &h, sizeof(h));
   if (len) memcpy((uint8_t*)p + sizeof(h), payload, len);
   xRingbufferSendComplete(ring, p);
@@ -109,6 +147,106 @@ static bool accInit() {
 static void accFifoRestart() {
   accWrite(ACC_REG_FIFO_CTRL, 0x00);
   accWrite(ACC_REG_FIFO_CTRL, 0xC0);
+}
+
+static uint8_t bcd2bin(uint8_t v) { return (v >> 4) * 10 + (v & 0x0F); }
+static uint8_t bin2bcd(uint8_t v) { return ((v / 10) << 4) | (v % 10); }
+
+static bool rtcReadReg(uint8_t reg, uint8_t& v) {
+  Wire.beginTransmission(RTC_ADDR); Wire.write(reg);
+  if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.requestFrom((int)RTC_ADDR, 1) != 1) return false;
+  v = Wire.read();
+  return true;
+}
+static bool rtcWriteReg(uint8_t reg, uint8_t v) {
+  Wire.beginTransmission(RTC_ADDR); Wire.write(reg); Wire.write(v);
+  return Wire.endTransmission() == 0;
+}
+static int64_t daysFromCivil(int y, int m, int d) {
+  y -= (m <= 2);
+  const int era = (y >= 0 ? y : y - 399) / 400;
+  const int yoe = y - era * 400;
+  const int doy = (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1;
+  const int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  return (int64_t)era * 146097 + doe - 719468;
+}
+static bool rtcReadEpoch(int64_t& epochSec) {
+  Wire.beginTransmission(RTC_ADDR); Wire.write(0x00);
+  if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.requestFrom((int)RTC_ADDR, 7) != 7) return false;
+  uint8_t s  = bcd2bin(Wire.read() & 0x7F);
+  uint8_t mi = bcd2bin(Wire.read() & 0x7F);
+  uint8_t h  = bcd2bin(Wire.read() & 0x3F);
+  Wire.read();
+  uint8_t d  = bcd2bin(Wire.read() & 0x3F);
+  uint8_t mo = bcd2bin(Wire.read() & 0x1F);
+  int     y  = 2000 + bcd2bin(Wire.read());
+  epochSec = daysFromCivil(y, mo, d) * 86400LL + h * 3600LL + mi * 60LL + s;
+  return true;
+}
+static void rtcInit() {
+  Wire.beginTransmission(RTC_ADDR);
+  if (Wire.endTransmission() != 0) {
+    Serial.println("DS3231 not found: absolute time in the log will be 0");
+    return;
+  }
+  rtcFound = true;
+  uint8_t st = 0;
+  if (rtcReadReg(0x0F, st) && (st & 0x80)) {
+    Serial.println("DS3231: oscillator was stopped, time is invalid. Set it with: T Y M D h m s (UTC)");
+    return;
+  }
+  rtcValid = true;
+  int64_t e = 0;
+  if (rtcReadEpoch(e)) Serial.printf("DS3231 time (UTC epoch s): %lld\n", (long long)e);
+}
+static bool rtcSetTime(int y, int mo, int d, int h, int mi, int s) {
+  Wire.beginTransmission(RTC_ADDR); Wire.write(0x00);
+  Wire.write(bin2bcd(s)); Wire.write(bin2bcd(mi)); Wire.write(bin2bcd(h));
+  Wire.write(1);
+  Wire.write(bin2bcd(d)); Wire.write(bin2bcd(mo)); Wire.write(bin2bcd(y - 2000));
+  if (Wire.endTransmission() != 0) return false;
+  uint8_t st = 0;
+  if (rtcReadReg(0x0F, st)) rtcWriteReg(0x0F, st & ~0x80);
+  rtcValid = true;
+  return true;
+}
+static bool rtcSyncNow(int64_t& epochUs, int64_t& monoUs) {
+  int64_t s0;
+  if (!rtcReadEpoch(s0)) return false;
+  uint32_t tStart = millis();
+  while (millis() - tStart < 1100) {
+    int64_t s1;
+    if (!rtcReadEpoch(s1)) return false;
+    if (s1 != s0) { monoUs = esp_timer_get_time(); epochUs = s1 * 1000000LL; return true; }
+    vTaskDelay(pdMS_TO_TICKS(2));
+  }
+  return false;
+}
+
+static void handleSerial() {
+  static char line[40];
+  static uint8_t n = 0;
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\n' || c == '\r') {
+      line[n] = 0;
+      if (n > 1 && (line[0] == 'T' || line[0] == 't')) {
+        int y, mo, d, h, mi, s;
+        if (recording) Serial.println("Cannot set the clock while recording");
+        else if (!rtcFound) Serial.println("No DS3231 on the I2C bus");
+        else if (sscanf(line + 1, "%d %d %d %d %d %d", &y, &mo, &d, &h, &mi, &s) == 6 &&
+                 y >= 2024 && y <= 2099 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31 &&
+                 h >= 0 && h <= 23 && mi >= 0 && mi <= 59 && s >= 0 && s <= 59) {
+          if (rtcSetTime(y, mo, d, h, mi, s))
+            Serial.printf("Clock set: %04d-%02d-%02d %02d:%02d:%02d UTC\n", y, mo, d, h, mi, s);
+          else Serial.println("Failed to write the DS3231");
+        } else Serial.println("Format: T YYYY MM DD hh mm ss  (UTC)");
+      }
+      n = 0;
+    } else if (n < sizeof(line) - 1) line[n++] = c;
+  }
 }
 
 static void micTask(void*) {
@@ -161,45 +299,118 @@ static String nextFileName() {
   }
   return String("/rec_9999.bin");
 }
-static void writeItem(size_t size, void* item) {
-  if (outFile.write((const uint8_t*)item, size) != size) fatalError = true;
-  vRingbufferReturnItem(ring, item);
+static bool writeAll(const void* data, size_t n) {
+  return outFile.write((const uint8_t*)data, n) == n;
 }
+static bool writePacketDirect(uint8_t type, uint32_t idx, int64_t tUs, const void* payload, uint16_t len) {
+  uint8_t tmp[sizeof(PktHdr) + 16 + 2];
+  if (len > 16) return false;
+  PktHdr h{SYNC0, SYNC1, type, len, (uint64_t)tUs, idx};
+  memcpy(tmp, &h, sizeof(h));
+  if (len) memcpy(tmp + sizeof(h), payload, len);
+  size_t size = sizeof(h) + len + 2;
+  finishPacket(tmp, size);
+  return writeAll(tmp, size);
+}
+static bool openSessionFile(uint8_t part) {
+  String fn = nextFileName();
+  outFile = SD.open(fn, FILE_WRITE);
+  if (!outFile) return false;
+  int64_t ep = epochAtT0;
+  FileHdr h{{'S', 'W', 'L', 'G'}, 2, AUDIO_FS, ACC_ODR, ACC_RANGE_G, part, (uint64_t)ep};
+  if (!writeAll(&h, sizeof(h))) { outFile.close(); return false; }
+  Serial.printf("Recording to %s (part %u)\n", fn.c_str(), (unsigned)part);
+  return true;
+}
+static bool trySdRecover() {
+  if (outFile) outFile.close();
+  SD.end();
+  vTaskDelay(pdMS_TO_TICKS(200));
+  SPI.begin(PIN_SD_SCK, PIN_SD_MISO, PIN_SD_MOSI, PIN_SD_CS);
+  if (!SD.begin(PIN_SD_CS, SPI, SD_HZ)) { Serial.println("SD re-init failed, will retry"); return false; }
+  uint8_t prev = partNo;
+  if (partNo < 255) partNo++;
+  if (!openSessionFile(partNo)) { partNo = prev; return false; }
+  sdRecoveries++;
+  Serial.println("SD recovered, continuing in a new file");
+  return true;
+}
+static void drainAndDiscard() {
+  size_t size; void* item;
+  while ((item = xRingbufferReceive(ring, &size, 0)) != nullptr) vRingbufferReturnItem(ring, item);
+}
+
 static void writerTask(void*) {
-  uint32_t lastFlush = 0;
+  uint32_t lastFlush = 0, lastRetry = 0;
   while (true) {
     if (cmd == 1) {
-      String fn = nextFileName();
-      outFile = SD.open(fn, FILE_WRITE);
-      if (!outFile) { fatalError = true; cmd = 0; continue; }
-      FileHdr h{{'S', 'W', 'L', 'G'}, 1, AUDIO_FS, ACC_ODR, ACC_RANGE_G, 0, 0};
-      outFile.write((const uint8_t*)&h, sizeof(h));
-      audioDrops = accDrops = accOverflows = 0;
-      t0Us = esp_timer_get_time();
+      audioDrops = accDrops = accOverflows = sdRecoveries = 0;
+      sdFault = false;
+      partNo = 0;
+      int64_t epochUs = 0, monoUs = esp_timer_get_time();
+      if (rtcValid) {
+        if (!rtcSyncNow(epochUs, monoUs)) { epochUs = 0; monoUs = esp_timer_get_time(); }
+      }
+      t0Us = monoUs;
+      epochAtT0 = epochUs;
+      if (epochUs == 0) Serial.println("WARNING: clock not set, absolute time = 0");
+      if (!openSessionFile(0)) { fatalError = true; cmd = 0; continue; }
       sendPkt(T_START, 0, 0, nullptr, 0);
-      Serial.printf("Recording to %s\n", fn.c_str());
       recording = true;
+      recStartMs = millis();
       cmd = 0;
       lastFlush = millis();
     } else if (cmd == 2) {
       recording = false;
       vTaskDelay(pdMS_TO_TICKS(150));
-      size_t size; void* item;
-      while ((item = xRingbufferReceive(ring, &size, 0)) != nullptr) writeItem(size, item);
-      uint32_t sum[3] = {audioDrops, accDrops, accOverflows};
-      PktHdr h{T_SUMMARY, sizeof(sum), (uint64_t)nowRel(), 0};
-      outFile.write((const uint8_t*)&h, sizeof(h));
-      outFile.write((const uint8_t*)sum, sizeof(sum));
-      outFile.close();
-      Serial.printf("Stopped. Dropped audio packets: %u, accel packets: %u, FIFO overflows: %u\n",
-                    (unsigned)audioDrops, (unsigned)accDrops, (unsigned)accOverflows);
+      if (sdFault && trySdRecover()) sdFault = false;
+      if (!sdFault && outFile) {
+        size_t size; void* item;
+        while ((item = xRingbufferReceive(ring, &size, 0)) != nullptr) {
+          finishPacket((uint8_t*)item, size);
+          bool ok = writeAll(item, size);
+          vRingbufferReturnItem(ring, item);
+          if (!ok) break;
+        }
+        uint32_t sum[3] = {audioDrops, accDrops, accOverflows};
+        writePacketDirect(T_SUMMARY, 0, nowRel(), sum, sizeof(sum));
+        outFile.close();
+      } else {
+        drainAndDiscard();
+        Serial.println("WARNING: SD card not available at stop, buffered data discarded");
+      }
+      sdFault = false;
+      Serial.printf("Stopped. Dropped audio packets: %u, accel packets: %u, FIFO overflows: %u, SD recoveries: %u\n",
+                    (unsigned)audioDrops, (unsigned)accDrops, (unsigned)accOverflows, (unsigned)sdRecoveries);
       cmd = 0;
     }
-    size_t size; void* item = xRingbufferReceive(ring, &size, pdMS_TO_TICKS(50));
-    if (item) {
-      if (outFile) writeItem(size, item); else vRingbufferReturnItem(ring, item);
+
+    if (sdFault) {
+      if (millis() - lastRetry >= SD_RETRY_MS) {
+        lastRetry = millis();
+        if (trySdRecover()) { sdFault = false; lastFlush = millis(); }
+      }
+      vTaskDelay(pdMS_TO_TICKS(50));
+      continue;
     }
-    if (recording && millis() - lastFlush > 2000) { outFile.flush(); lastFlush = millis(); }
+
+    size_t size;
+    void* item = xRingbufferReceive(ring, &size, pdMS_TO_TICKS(50));
+    if (item) {
+      bool ok = true;
+      if (outFile) { finishPacket((uint8_t*)item, size); ok = writeAll(item, size); }
+      vRingbufferReturnItem(ring, item);
+      if (!ok) { sdFault = true; lastRetry = millis(); Serial.println("SD write failed"); }
+    }
+    if (recording && !sdFault && outFile && millis() - lastFlush > 2000) {
+      lastFlush = millis();
+      outFile.flush();
+      if (outFile.size() > FILE_ROTATE_BYTES) {
+        outFile.close();
+        if (partNo < 255) partNo++;
+        if (!openSessionFile(partNo)) { sdFault = true; lastRetry = millis(); }
+      }
+    }
   }
 }
 
@@ -230,51 +441,99 @@ static void errorBlink(const char* msg) {
   while (true) { digitalWrite(PIN_LED, !digitalRead(PIN_LED)); delay(100); }
 }
 
+static RingbufHandle_t createRing() {
+  if (psramFound()) {
+    RingbufHandle_t r = xRingbufferCreateWithCaps(RING_BYTES_PSRAM, RINGBUF_TYPE_NOSPLIT, MALLOC_CAP_SPIRAM);
+    if (r) { Serial.printf("Ring buffer: %u KB in PSRAM\n", (unsigned)(RING_BYTES_PSRAM / 1024)); return r; }
+  }
+  Serial.printf("WARNING: no PSRAM, ring buffer only %u KB (about 1.5 s of audio)\n",
+                (unsigned)(RING_BYTES_INTERNAL / 1024));
+  return xRingbufferCreate(RING_BYTES_INTERNAL, RINGBUF_TYPE_NOSPLIT);
+}
+
+struct Button {
+  int pin = 0;
+  bool state = false, lastRaw = false, longFired = false;
+  uint32_t tRaw = 0, tPress = 0;
+  void begin(int p) { pin = p; pinMode(pin, INPUT_PULLUP); }
+  uint8_t update() {
+    bool raw = digitalRead(pin) == LOW;
+    uint32_t now = millis();
+    if (raw != lastRaw) { lastRaw = raw; tRaw = now; }
+    if (now - tRaw >= 30 && raw != state) {
+      state = raw;
+      if (state) { tPress = now; longFired = false; return 1; }
+      return 2;
+    }
+    return 0;
+  }
+  bool heldFor(uint32_t ms) {
+    if (state && !longFired && millis() - tPress >= ms) { longFired = true; return true; }
+    return false;
+  }
+};
+static Button btnRec, btnMark;
+
 void setup() {
   Serial.begin(115200);
+  crcInit();
   pinMode(PIN_LED, OUTPUT);
-  pinMode(PIN_BTN_REC, INPUT_PULLUP);
-  pinMode(PIN_BTN_MARK, INPUT_PULLUP);
+  btnRec.begin(PIN_BTN_REC);
+  btnMark.begin(PIN_BTN_MARK);
   analogReadResolution(12);
   delay(500);
 
   SPI.begin(PIN_SD_SCK, PIN_SD_MISO, PIN_SD_MOSI, PIN_SD_CS);
-  if (!SD.begin(PIN_SD_CS, SPI, 10000000)) errorBlink("ERROR: no microSD card found");
+  if (!SD.begin(PIN_SD_CS, SPI, SD_HZ)) errorBlink("ERROR: no microSD card found");
   if (!accInit())  errorBlink("ERROR: LIS2DW12 not answering, check SDA/SCL, power and address");
+  rtcInit();
   if (!micInit())  errorBlink("ERROR: I2S failed to start");
 
-  ring = xRingbufferCreate(RING_BYTES, RINGBUF_TYPE_NOSPLIT);
+  ring = createRing();
   if (!ring) errorBlink("ERROR: out of memory for the ring buffer");
 
   xTaskCreatePinnedToCore(micTask,    "mic", 4096, nullptr, 5, nullptr, 1);
   xTaskCreatePinnedToCore(accTask,    "acc", 4096, nullptr, 4, nullptr, 1);
   xTaskCreatePinnedToCore(writerTask, "sd",  8192, nullptr, 3, nullptr, 0);
-  Serial.println("Ready. Press REC to start.");
-}
-
-static bool pressed(int pin, bool& last, uint32_t& tChange) {
-  bool now = digitalRead(pin) == LOW;
-  if (now != last && millis() - tChange > 40) { last = now; tChange = millis(); return now; }
-  return false;
+  Serial.println("Ready. Short press REC to start, hold REC 1.5 s to stop.");
 }
 
 void loop() {
-  static bool lastRec = false, lastMark = false;
-  static uint32_t tRec = 0, tMark = 0, tBatt = 0, tLed = 0;
+  static uint32_t tBatt = 0, tLed = 0;
+  static bool ledState = false;
 
-  if (fatalError) { recording = false; errorBlink("ERROR: SD write failed"); }
+  handleSerial();
+  if (fatalError) { recording = false; errorBlink("ERROR: cannot open the log file"); }
 
-  if (pressed(PIN_BTN_REC, lastRec, tRec) && cmd == 0) cmd = recording ? 2 : 1;
-  if (pressed(PIN_BTN_MARK, lastMark, tMark) && recording) {
+  uint8_t ev = btnRec.update();
+  if (!recording) {
+    if (ev == 1 && cmd == 0) { cmd = 1; btnRec.longFired = true; }
+  } else if (btnRec.heldFor(STOP_HOLD_MS) && cmd == 0) {
+    cmd = 2;
+  }
+
+  if (btnMark.update() == 1 && recording) {
     sendPkt(T_MARK, 0, nowRel(), nullptr, 0);
     Serial.println("marker");
   }
+
   if (recording && millis() - tBatt > 10000) {
     tBatt = millis();
     uint16_t mv = analogReadMilliVolts(PIN_VBAT) * 2;
     sendPkt(T_BATT, 0, nowRel(), &mv, sizeof(mv));
   }
-  if (recording) digitalWrite(PIN_LED, HIGH);
-  else if (millis() - tLed > 700) { tLed = millis(); digitalWrite(PIN_LED, !digitalRead(PIN_LED)); }
+
+  uint32_t now = millis();
+  if (sdFault) {
+    if (now - tLed > 100) { tLed = now; ledState = !ledState; digitalWrite(PIN_LED, ledState); }
+  } else if (recording) {
+    uint32_t el = now - recStartMs;
+    bool on = false;
+    if (el < LED_ON_MS) on = true;
+    else if (LED_HEARTBEAT_MS) on = (el % LED_HEARTBEAT_MS) < 20;
+    digitalWrite(PIN_LED, on);
+  } else if (now - tLed > 700) {
+    tLed = now; ledState = !ledState; digitalWrite(PIN_LED, ledState);
+  }
   delay(5);
 }
