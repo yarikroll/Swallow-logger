@@ -61,13 +61,14 @@ The project follows a three-stage translational roadmap from a modular feasibili
 ---
 ### Schematic & Mechanical Enclosure
 
-![KiCad Schematic](https://github.com)
+![KiCad Schematic](docs/schematic.png)
 
 *Module-level KiCad 8 schematic (`kicad/swallow_logger.kicad_sch`) detailing power management, battery voltage sensing, and synchronized sensor buses.*
 
-![CAD Enclosure](https://github.com)
+![CAD Enclosure](docs/cad-enclosure.png)
 
 *Parametric OpenSCAD enclosure (`cad/swallow_logger.scad`) separating the lightweight skin-contact acoustic/IMU head from the chest-worn battery and MCU unit.*
+
 
 ---
 
