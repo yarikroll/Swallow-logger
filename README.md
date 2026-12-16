@@ -59,6 +59,17 @@ The project follows a three-stage translational roadmap from a modular feasibili
 - **Acoustic Coupling:** The `INMP441` must sit inside a small sealed chamber against the skin (contact auscultation) rather than open to air, isolating laryngeal vibrations from ambient room noise.
 
 ---
+### Schematic & Mechanical Enclosure
+
+![KiCad Schematic](https://github.com)
+
+*Module-level KiCad 8 schematic (`kicad/swallow_logger.kicad_sch`) detailing power management, battery voltage sensing, and synchronized sensor buses.*
+
+![CAD Enclosure](https://github.com)
+
+*Parametric OpenSCAD enclosure (`cad/swallow_logger.scad`) separating the lightweight skin-contact acoustic/IMU head from the chest-worn battery and MCU unit.*
+
+---
 
 ## Firmware & Binary Data Format (`SWLG`)
 
