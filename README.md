@@ -74,7 +74,7 @@ The project follows a three-stage translational roadmap from a modular feasibili
 
 ## Firmware & Binary Data Format (`SWLG`)
 
-The firmware in [firmware/swallow_logger/](firmware/swallow_logger/) (targeting `arduino-esp32 >= 3.0.0`) decouples sensor acquisition from SD card writes using FreeRTOS tasks and a ring buffer.
+The firmware in [firmware/](firmware/) (targeting `arduino-esp32 >= 3.0.0`) decouples sensor acquisition from SD card writes using FreeRTOS tasks and a ring buffer.
 
 - **`REC` Button:** Starts or stops a logging session cleanly, flushing buffers and writing final telemetry.
 - **`MARK` Button:** Inserts a timestamped ground-truth marker while recording is active.
