@@ -50,8 +50,10 @@ jobs:
 
       - name: Compile ESP32-S3 firmware
         run: |
+          mkdir -p build/swallow_logger
+          cp firmware/swallow_logger.ino build/swallow_logger/swallow_logger.ino
           mkdir -p build/firmware
-          arduino-cli compile --fqbn esp32:esp32:esp32s3 --output-dir build/firmware firmware/swallow_logger.ino
+          arduino-cli compile --fqbn esp32:esp32:esp32s3 --output-dir build/firmware build/swallow_logger
           test -n "$(find build/firmware -maxdepth 1 -type f -name '*.bin' -print -quit)"
 
       - name: Upload firmware binary
