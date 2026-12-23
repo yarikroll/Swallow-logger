@@ -64,8 +64,10 @@ Format a microSD card as FAT32. Before flashing, switch off and disconnect the b
 ```bash
 arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
 arduino-cli core install esp32:esp32@3.0.7
-arduino-cli compile --fqbn esp32:esp32:esp32s3 firmware/swallow_logger.ino
-arduino-cli upload --fqbn esp32:esp32:esp32s3 -p <PORT> firmware/swallow_logger.ino
+mkdir -p build/swallow_logger
+cp firmware/swallow_logger.ino build/swallow_logger/swallow_logger.ino
+arduino-cli compile --fqbn esp32:esp32:esp32s3 build/swallow_logger
+arduino-cli upload --fqbn esp32:esp32:esp32s3 -p <PORT> build/swallow_logger
 ```
 
 Replace `<PORT>` with the serial port for the board. Open a serial monitor at 115200 baud. With the card inserted and the battery disconnected, connect USB for flashing/serial setup; disconnect USB before any wear.

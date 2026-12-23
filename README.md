@@ -136,7 +136,7 @@ The longer stage descriptions are in the [roadmap notes](docs/ROADMAP.md).
 
 | Area | Verification status |
 |---|---|
-| Firmware | **Local compile not verified:** Arduino package indexes could not be reached in this environment; CI is configured to compile with Arduino-ESP32 3.0.7. Compilation does not establish hardware operation. |
+| Firmware | **CI compile passed** with Arduino CLI 1.3.1, Arduino-ESP32 3.0.7, target `esp32:esp32:esp32s3`; hardware operation is not verified. |
 | Analysis | End-to-end synthetic-log workflow; synthetic data only |
 | Schematic and BOM | Module-level design; no ERC or hardware validation is claimed |
 | Enclosure | CAD source only; not printed or fit-validated |
