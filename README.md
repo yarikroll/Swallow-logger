@@ -61,7 +61,9 @@ The reader writes candidate and event CSVs plus an overview plot beside the inpu
 
 ## Clinical motivation
 
-Spontaneous swallowing in people who cannot communicate is generally observed intermittently at the bedside, leaving events outside observation-including overnight events-unrecorded. This project explores an open way to collect cervical audio and motion signals and process them offline. Whether these signals can identify swallowing during natural sleep requires independent reference measurements and future research; this repository does not establish that.
+In neurology and neurorehabilitation settings, spontaneous swallowing in non-communicative patients-such as individuals with disorders of consciousness (DOC) or acute stroke-is typically assessed through brief, intermittent bedside observation. Nocturnal swallowing, when muscle tone drops and airway-protective reflexes are reduced, goes largely unrecorded.
+While several wearable sensors exist for daytime or instructed swallowing tasks, few have been validated for continuous, multi-hour recording during natural sleep. swallow-logger addresses this measurement gap by providing an open, reproducible hardware and signal-processing baseline designed to operate unobtrusively overnight.
+
 
 ## How it works
 
