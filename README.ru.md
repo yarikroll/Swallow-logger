@@ -71,7 +71,7 @@ python tools/read_log.py fake_0001.bin
 - `tools/read_log.py` анализирует двоичный файл офлайн, создаёт CSV кандидатов/событий и график; при необходимости может выгрузить WAV и CSV акселерометра.
 
 ```mermaid
-flowchart LR
+flowchart TB
     S["INMP441: звук<br/>LIS2DW12: ускорение"] --> T["Задачи сбора FreeRTOS"]
     T --> R["Кольцевой буфер<br/>счётчики потерь"]
     R --> D["microSD<br/>пакеты SWLG"]

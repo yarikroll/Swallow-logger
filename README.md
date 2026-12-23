@@ -71,7 +71,7 @@ Spontaneous swallowing in people who cannot communicate is generally observed in
 - `tools/read_log.py` analyzes the binary log offline, exports candidate/event CSVs and a plot, and can optionally export raw WAV/CSV traces.
 
 ```mermaid
-flowchart LR
+flowchart TB
     S["INMP441 audio<br/>LIS2DW12 acceleration"] --> T["FreeRTOS acquisition tasks"]
     T --> R["Ring buffer<br/>drop counters"]
     R --> D["microSD<br/>SWLG packets"]
