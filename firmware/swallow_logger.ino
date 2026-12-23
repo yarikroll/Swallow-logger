@@ -72,6 +72,7 @@ enum : uint8_t { T_AUDIO = 1, T_ACC = 2, T_MARK = 3, T_BATT = 4, T_START = 5, T_
 
 static i2s_chan_handle_t rxChan = nullptr;
 static RingbufHandle_t   ring   = nullptr;
+static StaticRingbuffer_t psramRingControl;
 static volatile bool     recording = false;
 static volatile uint8_t  cmd = 0;
 static volatile int64_t  t0Us = 0;
@@ -443,10 +444,14 @@ static void errorBlink(const char* msg) {
 
 static RingbufHandle_t createRing() {
   if (psramFound()) {
-    RingbufHandle_t r = xRingbufferCreateWithCaps(RING_BYTES_PSRAM, RINGBUF_TYPE_NOSPLIT, MALLOC_CAP_SPIRAM);
-    if (r) { Serial.printf("Ring buffer: %u KB in PSRAM\n", (unsigned)(RING_BYTES_PSRAM / 1024)); return r; }
+    uint8_t* storage = (uint8_t*)heap_caps_malloc(RING_BYTES_PSRAM, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (storage) {
+      RingbufHandle_t r = xRingbufferCreateStatic(RING_BYTES_PSRAM, RINGBUF_TYPE_NOSPLIT, storage, &psramRingControl);
+      if (r) { Serial.printf("Ring buffer: %u KB in PSRAM\n", (unsigned)(RING_BYTES_PSRAM / 1024)); return r; }
+      heap_caps_free(storage);
+    }
   }
-  Serial.printf("WARNING: no PSRAM, ring buffer only %u KB (about 1.5 s of audio)\n",
+  Serial.printf("WARNING: PSRAM ring buffer unavailable, using only %u KB internal memory (about 1.5 s of audio)\n",
                 (unsigned)(RING_BYTES_INTERNAL / 1024));
   return xRingbufferCreate(RING_BYTES_INTERNAL, RINGBUF_TYPE_NOSPLIT);
 }
