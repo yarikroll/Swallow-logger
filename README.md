@@ -40,7 +40,7 @@ The Mark 1 design was developed as a Bachelor's research project in Biomedical E
 | Nominal sample rates | Audio 16 kHz; accelerometer 800 Hz (configured range ±2 g) |
 | Storage | FAT32 microSD, SPI |
 | Estimated data rate | About 250 MB/hour, based on the stored sample widths |
-| Estimated parts cost | USD 35–60; rough BOM estimate, prices vary |
+| Estimated parts cost | USD 35-60; rough BOM estimate, prices vary |
 | Power | Protected 1-cell Li-Po; BOM suggests 2000 mAh or more; runtime is not measured |
 | Licenses | Software/firmware: MIT; hardware/design files: CERN-OHL-P-2.0 |
 | Status | Research prototype; hardware is not assembled or verified; no human study is documented |
