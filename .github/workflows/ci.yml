@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install analysis requirements
+        run: python -m pip install -r tools/requirements.txt
+
+      - name: Test synthetic log pipeline
+        shell: bash
+        run: |
+          set -euo pipefail
+          workdir="${RUNNER_TEMP}/swallow-logger-pipeline"
+          mkdir -p "$workdir"
+          cd "$workdir"
+          python "${GITHUB_WORKSPACE}/tools/make_fake_log.py" sample.bin
+          python "${GITHUB_WORKSPACE}/tools/read_log.py" sample.bin
+          test -s sample_candidates.csv
+          test -s sample_events.csv
+          test -s sample_overview.png
+
+      - name: Set up Arduino CLI
+        uses: arduino/setup-arduino-cli@v2
+        with:
+          version: 1.3.1
+
+      - name: Install Arduino-ESP32 core 3.x
+        run: |
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32@3.0.7
+
+      - name: Compile ESP32-S3 firmware
+        run: |
+          mkdir -p build/firmware
+          arduino-cli compile --fqbn esp32:esp32:esp32s3 --output-dir build/firmware firmware/swallow_logger.ino
+          test -n "$(find build/firmware -maxdepth 1 -type f -name '*.bin' -print -quit)"
+
+      - name: Upload firmware binary
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: swallow-logger-firmware
+          path: build/firmware/*.bin
+          if-no-files-found: error
+
+  prerelease:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: swallow-logger-firmware
+          path: build/firmware
+
+      - name: Create prerelease
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ github.ref_name }}
+          prerelease: true
+          files: build/firmware/*.bin
+          fail_on_unmatched_files: true
