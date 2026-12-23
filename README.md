@@ -61,7 +61,7 @@ The reader writes candidate and event CSVs plus an overview plot beside the inpu
 
 ## Clinical motivation
 
-Spontaneous swallowing in people who cannot communicate is generally observed intermittently at the bedside, leaving events outside observation—including overnight events—unrecorded. This project explores an open way to collect cervical audio and motion signals and process them offline. Whether these signals can identify swallowing during natural sleep requires independent reference measurements and future research; this repository does not establish that.
+Spontaneous swallowing in people who cannot communicate is generally observed intermittently at the bedside, leaving events outside observation-including overnight events-unrecorded. This project explores an open way to collect cervical audio and motion signals and process them offline. Whether these signals can identify swallowing during natural sleep requires independent reference measurements and future research; this repository does not establish that.
 
 ## How it works
 
@@ -105,7 +105,7 @@ The design uses ready-made modules, not a custom PCB. The sensor head is intende
 
 Recordings use little-endian `SWLG` format version 2: a 20-byte file header followed by packets with a 17-byte header and a 2-byte CRC. The reader also supports legacy version 1. Full byte offsets and packet payloads are documented in [docs/FORMAT.md](docs/FORMAT.md).
 
-The offline analysis filters audio (100–2000 Hz) and acceleration (20–300 Hz), forms 0.1-second RMS envelopes, then uses a robust, rolling baseline to flag candidate vibration events. Candidates may carry audio-support and head-movement context flags. They are **not classified or confirmed swallows**. The options, assumptions, and generated files are described in [docs/ANALYSIS.md](docs/ANALYSIS.md).
+The offline analysis filters audio (100-2000 Hz) and acceleration (20–300 Hz), forms 0.1-second RMS envelopes, then uses a robust, rolling baseline to flag candidate vibration events. Candidates may carry audio-support and head-movement context flags. They are **not classified or confirmed swallows**. The options, assumptions, and generated files are described in [docs/ANALYSIS.md](docs/ANALYSIS.md).
 
 ## Gallery
 
