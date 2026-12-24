@@ -25,7 +25,7 @@
 </p>
 
 > [!IMPORTANT]
-> **Research prototype (Mark 1), not a medical device.** It does not diagnose dysphagia or aspiration, and its event candidates are not confirmed swallows. The hardware has not been assembled, and no sleep or clinical validation is documented.
+> This is a research prototype, not a medical device, and it can't diagnose swallowing problems. I haven't built the hardware yet, and nothing has been tested on people. What the script finds are *candidates*, not confirmed swallows.
 
 The Mark 1 design was developed as a Bachelor's research project in Biomedical Engineering at Beihang University (Hangzhou International Innovation Institute).
 
@@ -47,7 +47,7 @@ The Mark 1 design was developed as a Bachelor's research project in Biomedical E
 
 ## Try it without hardware
 
-The synthetic log exercises the Python reader without a device. The generator inserts four swallow-like signal bursts, one cough-like burst, and a head turn; they are simulated signal components, not annotated real events. This is not a performance or clinical validation.
+No hardware? Generate a fake recording with a few swallow-like bursts, a cough and a head turn, then run the analysis on it. The data is made up, so this only shows that the pipeline runs.
 
 ```bash
 python -m pip install -r tools/requirements.txt
@@ -59,11 +59,14 @@ The reader writes candidate and event CSVs plus an overview plot beside the inpu
 
 ![Example analysis plot from synthetic data; not a real recording](docs/example-synthetic.png)
 
-## Clinical motivation
+## Why this project exists
 
-In neurology and neurorehabilitation settings, spontaneous swallowing in non-communicative patients-such as individuals with disorders of consciousness (DOC) or acute stroke - is typically assessed through brief, intermittent bedside observation. Nocturnal swallowing, when muscle tone drops and airway-protective reflexes are reduced, goes largely unrecorded.
-While several wearable sensors exist for daytime or instructed swallowing tasks, few have been validated for continuous, multi-hour recording during natural sleep. swallow-logger addresses this measurement gap by providing an open, reproducible hardware and signal-processing baseline designed to operate unobtrusively overnight.
+I'm building swallow-logger to help people in a coma and other disorders of consciousness.
 
+Many of them can't swallow safely, and they can't tell anyone when something is wrong. Saliva can slip into the lungs without a single cough and cause pneumonia. These problems are often missed, and swallowing is usually checked only during short bedside visits.
+My goal is a small, open and affordable device that listens at the neck around the clock, so carers can see how often a patient swallows and notice long pauses.
+
+We're not there yet. This is an early prototype that hasn't been built or used on any patient.
 
 ## How it works
 
@@ -108,7 +111,7 @@ The design uses ready-made modules, not a custom PCB. The sensor head is intende
 Recordings use little-endian `SWLG` format version 2: a 20-byte file header followed by packets with a 17-byte header and a 2-byte CRC. The reader also supports legacy version 1. Full byte offsets and packet payloads are documented in [docs/FORMAT.md](docs/FORMAT.md).
 
 The offline analysis filters audio (100-2000 Hz) and acceleration (20–300 Hz), forms 0.1-second RMS envelopes, then uses a robust, rolling baseline to flag candidate vibration events. Candidates may carry audio-support and head-movement context flags. They are **not classified or confirmed swallows**. The options, assumptions, and generated files are described in [docs/ANALYSIS.md](docs/ANALYSIS.md).
-
+<!--
 ## Gallery
 
 <table>
@@ -123,10 +126,18 @@ The offline analysis filters audio (100-2000 Hz) and acceleration (20–300 Hz),
 </table>
 
 These are placeholders, not photographs or recordings. See [docs/photos/README.md](docs/photos/README.md) for replacement guidance.
-
+ -->
 ## Roadmap and verification
 
-The roadmap describes possible research steps, not completed validation or promised performance.
+Mark 1 is the logger itself: ESP32-S3, a microphone, an accelerometer and offline analysis. The hardware still has to be built and tested.
+### Mark 2: how close can a cheap wearable get?
+I want to compare swallow-logger with the reference equipment used in sleep studies. I'll wear it myself during an overnight study, then line up the two recordings in time and see how many swallows my device catches, how many false ones it reports and how far off its timing is.
+The question is whether something this small and cheap can stand in for that equipment, at least for rough monitoring.
+Hardware: a compact PCB and a flexible strain sensor on the larynx.
+### Mark 3: swallowing and stroke recovery
+This one is still an idea: follow people after a stroke and see whether their swallowing recovers along with the rest of their condition.
+Hardware: a skin-safe enclosure, telemetry and alerts for long pauses between swallows.
+Both studies are only planned. They will start after ethics committee approval, with informed consent.
 
 | Stage | Direction | Status |
 |---|---|---|
