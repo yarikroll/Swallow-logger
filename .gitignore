@@ -5,11 +5,15 @@ __pycache__/
 firmware/**/build/
 *.bin
 *.wav
+*_audio.wav
 fake_*.bin
 rec_*.bin
+*.swlg
+recordings/
 *_candidates.csv
 *_events.csv
 *_overview.png
+*_accel.csv
 !BOM.csv
 !docs/*.png
 !docs/**/*.png
